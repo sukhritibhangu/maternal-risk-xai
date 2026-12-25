@@ -1,6 +1,14 @@
-# Maternal risk lens
+# MATCAREai — Explainable Maternal Risk Assessment and Hybrid RAG
 
-Random Forest (14 inputs) + explainability + admin-governed RAG suggestions.
+[Open Maternal Risk Lens](https://matcareai.onrender.com/) to explore how a random forest uses 14 inputs to estimate maternal risk. SHAP explains the prediction. A separate evidence search combines TF-IDF and Gemini embeddings to retrieve guidance from the knowledge base.
+
+This research prototype provides decision support. It does not diagnose or replace clinical assessment.
+
+## Sources and verification
+
+- [WHO and NICE guideline summaries](docs/guideline-summaries.md) and [downloadable citation document](docs/MATCAREai-references.docx)
+- [Hybrid RAG deployment tests and limitations](docs/hybrid-rag-verification.md)
+- [Clinical source register for screening rules](docs/Verified_Clinical_Sources.md) and [14-feature audit](docs/Verified_Maternal_Risk_Feature_Criteria.docx)
 
 ## Run
     pip install -r requirements.txt
@@ -35,7 +43,7 @@ With the AI evidence loop off, passage retrieval is local TF-IDF text search. Ge
 
 3. **AI evidence search and suggestions**: AI-generated questions, hybrid keyword/semantic retrieval, evidence review, one optional search retry and cited suggestion cards (details below). This takes precedence over switches 1 and 2.
 
-All are OFF by default, even if a key is set. They work only when the server has `GEMINI_API_KEY` (optionally `GEMINI_MODEL`, default `gemini-3.5-flash-lite`) AND an admin switches them on.
+New installations default to all switches off. The hosted MATCAREai instance has a fresh-store exception described below. AI features require `GEMINI_API_KEY` (optionally `GEMINI_MODEL`, default `gemini-3.5-flash-lite`) and the corresponding switch enabled.
 Any failure (bad key, quota, odd reply) falls back to the local result. Privacy: when on, the risk percentage, flagged values and approved passages are sent to Google
 for every assessment. On Google's free tier it may use submitted content to improve its products, and human reviewers may read it. Use a paid key and get privacy approval
 before real patient data. Tested with a mock only, not against the live API.
@@ -103,7 +111,7 @@ thresholds are unchanged. This feature operates only on evidence retrieval and p
 1. Set a server-side `GEMINI_API_KEY` and, if needed, `GEMINI_MODEL` for a model supporting
    structured JSON responses. The existing generation-model default is retained.
 2. Upload relevant sources and review/mark them verified in the Knowledge base tab.
-3. Enable **Gemini: AI evidence search and suggestions**. It is OFF by default and
+3. Enable **Gemini: AI evidence search and suggestions**. On standard installations it is off by default and
    takes precedence over the two legacy summary/rerank switches.
 
 ### How it works
@@ -122,7 +130,7 @@ thresholds are unchanged. This feature operates only on evidence retrieval and p
   do NOT prove that a generated claim follows from the text or establish clinical validity.
 - Failure returns the ordinary source excerpts and existing alerts. Embedding-only failure
   keeps AI query/review working on keyword results and is explicitly shown in the UI.
-- The loop has at most three generation calls (plan, review, optional final review), a
+- The loop has at most three generation stages (plan, review, optional final review), a
   55-second overall work budget and individual network timeouts of at most 15 seconds.
   Timeouts are best effort at the HTTP/socket layer; deployment timeouts should leave margin.
 
@@ -175,4 +183,10 @@ Test retrieval recovers common spelling errors locally. Optional AI interpretati
 
 The chatbot route, assets and setting are removed. Historical code is preserved in [Future_Chatbot.md](Future_Chatbot.md).
 
-Reports: [Implementation stages](docs/Implementation_Stages.md), [Clinical sources](docs/Verified_Clinical_Sources.md), [AI loop and flowcharts](docs/AI_Loop.md). On free Render, restore sources and AI settings manually for demos.
+Reports: [Implementation stages](docs/Implementation_Stages.md), [Clinical sources](docs/Verified_Clinical_Sources.md), [AI loop and flowcharts](docs/AI_Loop.md). 
+
+## Gemini retries and fresh deployments
+
+The transport makes up to three attempts per request within the remaining time budget. It backs off after transient failures and respects Retry-After when supplied. The server logs the operation, HTTP status, error category and attempt number without logging prompts, measurements or keys.
+
+On matcareai.onrender.com only, a missing knowledge store triggers restoration of the three linked summaries and enables the AI evidence loop. An existing store retains its saved settings. This does not back up later edits, uploads or switch changes. Use persistent storage for those changes.
