@@ -7,6 +7,10 @@ import re
 import threading
 import time
 import urllib.request
+import urllib.error
+import logging
+import random
+from email.utils import parsedate_to_datetime
 
 import numpy as np
 from sklearn.feature_extraction.text import TfidfVectorizer
@@ -41,12 +45,49 @@ def _post(path, body, deadline):
         "https://generativelanguage.googleapis.com/v1beta/" + path,
         json.dumps(body).encode(),
         {"content-type": "application/json", "x-goog-api-key": key})
-    try:
-        with urllib.request.urlopen(req, timeout=min(15, remaining)) as response:
-            return json.load(response)
-    except (OSError, ValueError, TypeError):
-        # Never log request bodies, patient context, keys, or provider error text.
-        raise Unavailable("provider_unavailable") from None
+    # Only retry transient transport failures. Never log content or credentials.
+    for attempt in range(3):
+        remaining = deadline - time.monotonic()
+        if remaining < 1:
+            raise Unavailable("timeout")
+        delay = 2 ** attempt + random.uniform(0, 0.5)
+        code = None
+        try:
+            with urllib.request.urlopen(req, timeout=min(15, remaining)) as response:
+                data = json.load(response)
+                if not isinstance(data, dict):
+                    raise Unavailable("invalid_ai_response")
+                return data
+        except urllib.error.HTTPError as exc:
+            code = exc.code
+            hint = (exc.headers or {}).get("Retry-After")
+            exc.close()
+            retry = code in (408, 429, 500, 502, 503, 504)
+            reason = {429: "rate_limited", 401: "provider_auth", 403: "provider_auth",
+                      404: "model_unavailable", 400: "provider_request",
+                      408: "timeout", 504: "timeout"}.get(code, "provider_unavailable")
+            if hint:
+                try:
+                    wait = float(hint) if hint.isdigit() else parsedate_to_datetime(hint).timestamp() - time.time()
+                    delay = max(delay, wait)
+                except (ValueError, TypeError, OverflowError):
+                    retry = False
+            elif code == 429:
+                # Don't hammer quota limits when no retry window was provided.
+                delay = 8 + random.random()
+                retry = attempt == 0
+        except OSError as exc:
+            timeout = isinstance(getattr(exc, "reason", exc), TimeoutError)
+            reason = "timeout" if timeout else "provider_unavailable"
+            retry = True
+        except (ValueError, TypeError):
+            raise Unavailable("invalid_ai_response") from None
+        logging.getLogger(__name__).warning(
+            "Gemini operation=%s status=%s reason=%s attempt=%d",
+            path.rsplit(":", 1)[-1], code, reason, attempt + 1)
+        if not retry or attempt == 2 or time.monotonic() + delay + 2 >= deadline:
+            raise Unavailable(reason)
+        time.sleep(delay)
 
 
 def _generate(system, payload, schema, deadline):

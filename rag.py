@@ -30,6 +30,14 @@ class KnowledgeStore:
             for d in SEED:
                 self.add(d["title"], SOURCE, d["tags"], d["text"], verified=False, actor="seed")
 
+            # Restore the administrator's existing configuration on this free
+            # Render service only. Never overwrite a saved store or enable other apps.
+            if os.getenv("RENDER_EXTERNAL_HOSTNAME") == "matcareai.onrender.com":
+                for title, url, tags, text in MATCARE_SOURCES:
+                    self.add(title, url, tags, text, verified=True, actor="seed")
+                self.data["settings"]["ai_loop"] = True
+                self._save()
+
     def _save(self):
         with LOCK:
             json.dump(self.data, open(STORE, "w", encoding="utf-8"), indent=1, ensure_ascii=False)
@@ -314,3 +322,26 @@ def gemini_rerank(per_area, patient_line):
         return out or None
     except (ValueError, TypeError):
         return None
+
+
+# Source-checked paraphrases, not an independent clinical review.
+MATCARE_SOURCES = [('WHO | Prevention of maternal anaemia (summary)',
+  'https://www.who.int/tools/elena/interventions/daily-iron-pregnancy',
+  ['HB'],
+  'WHO recommends daily oral supplementation with iron and folic acid during pregnancy to help '
+  'prevent maternal anaemia. This preventive recommendation does not specify individual treatment '
+  'for a low haemoglobin result.'),
+ ('NICE NG201 | Raised blood pressure during pregnancy (summary)',
+  'https://www.nice.org.uk/guidance/ng201/resources/antenatal-care-pdf-66143709695941#page=27',
+  ['SystolicBP', 'DiastolicBP'],
+  'NICE recommends urgent referral for same-day specialist assessment of severe hypertension in '
+  'pregnancy (blood pressure of 160/110 mmHg or higher). Clinical assessment determines how urgently '
+  'the person needs care. After 20+0 weeks, a first episode of hypertension at 140/90 mmHg or above '
+  'warrants secondary care assessment within 24 hours, with the more urgent pathway applying to '
+  'severe hypertension.'),
+ ('NICE NG3 | Gestational diabetes risk assessment (summary)',
+  'https://www.nice.org.uk/guidance/ng3/resources/diabetes-in-pregnancy-management-frompreconception-to-the-postnatal-period-pdf-51038446021#page=12',
+  ['RBS', 'HBA1C'],
+  'NICE recommendation 1.2.3 advises against using random blood glucose or HbA1c to estimate the '
+  'risk of developing gestational diabetes. This recommendation concerns risk screening and does not '
+  'address management of an abnormal glucose result.')]
